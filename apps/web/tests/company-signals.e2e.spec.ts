@@ -111,7 +111,9 @@ test("records product and original-currency financing, persists reload, and filt
   await page
     .getByRole("button", { name: "Financing history", exact: true })
     .click();
-  await expect(page.getByText(/EUR/).first()).toBeVisible();
+  await expect(
+    page.getByText(/EUR/).filter({ visible: true }).first(),
+  ).toBeVisible();
   await page.getByLabel("Filter currency", { exact: true }).fill("USD");
   await page
     .getByRole("button", { name: "Apply financing filters", exact: true })

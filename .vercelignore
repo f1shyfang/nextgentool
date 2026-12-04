@@ -1,0 +1,13 @@
+.git
+**/node_modules
+**/.next
+**/.env
+**/.env.*
+**/.research-private
+**/.knowledge-storage
+**/.impeccable
+**/test-results
+**/playwright-report
+output
+tmp
+.venv-brand

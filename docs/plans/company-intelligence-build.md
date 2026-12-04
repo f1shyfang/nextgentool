@@ -1,8 +1,8 @@
 # Company Intelligence — build record
 
 **Branch:** `MichaelF/research-diligence-mvp` (existing shared checkout)\
-**Updated:** 24 October 2026\
-**Status:** Manual signals and financing history implemented with source-linked revisions; overall plan remains in progress\
+**Updated:** 25 October 2026\
+**Status:** Fixture-only durable jobs and ordered transactional publication implemented; overall plan remains in progress\
 **Plan:** [Implementation plan](company-intelligence.md)\
 **Plan review:** [Execution adjustments](company-intelligence-review.md)
 
@@ -21,7 +21,10 @@
 - [ ] Finish remaining stage 1–2 platform/profile requirements (shared access consolidation, annotations, provider entitlement policies, vocabulary/freshness management, and real Clerk end-to-end verification).
 - [x] Add manual signals, immutable correction/source revisions, status changes, timeline category/date filters, and financing history with exact original-currency filters.
 - [x] Verify shared fact/signal concurrency, projection updates, source-only revisions, retained retries, and cross-view stale draft recovery.
-- [ ] **NEXT: Finish stage 3 review/report and reassociation workflows before reviewed company merges (stage 4).**
+- [x] Add company-scoped signal reports, reviewed company reassociation, transfer history and atomic financing relocation.
+- [x] Add reviewed company merge previews, conflict decisions, transactional reconciliation, manifests and canonical redirects.
+- [x] Add fixture-only durable jobs, leases/checkpoints/retries/replay and ordered transactional publication with an idempotent internal consumer.
+- [ ] **NEXT: Approved provider capability/rights contract and production worker hosting decisions before stage 6 activation.**
 - [ ] Add durable ingestion, approved provider integration, and monitoring (stages 5–7).
 - [ ] Run pilot preparation and four-week measurement (stage 8).
 
@@ -51,13 +54,13 @@ Dedicated local database: `company_intelligence_test`, created for this work. In
 
 ## Known boundaries
 
-No provider adapter, licensed-source grants, company merge, automatic signal ingestion, fact supersession command, monitoring, ambiguity/report queue, or cross-company signal reassociation is delivered yet. The whole plan remains open. Existing Research/Pipeline work and public site edits are preserved.
+No provider adapter, licensed-source grants, live automatic signal ingestion, fact supersession command, monitoring, or provider ambiguity ingestion is delivered yet. Manual reports and cross-company signal reassociation are delivered below. The whole plan remains open. Existing Research/Pipeline work and public site edits are preserved.
 
 The firm lock serializes all Company Intelligence writes with Research administration/writes; this deliberately favors correctness at small-team scale. Existing request outcomes are retained without a cleanup job in this first slice; the proposed seven-day retention is not yet implemented. Manual source URLs are references only and are never fetched.
 
 ## Next concrete work
 
-Complete stage 3's signal reports/ambiguity resolution and explicit company reassociation, then implement stage 4's company merge preview and transactional reconciliation. Typed external Research evidence references remain a separate integration contract; manual source URLs are currently the supported evidence. Finish shared platform/access consolidation only with explicit cross-domain ownership, not by duplicating memberships. Provider coverage remains unavailable.
+Resolve provider selection, licensing/capability/retention limits and production worker hosting before enabling stage 6. The fixture worker and internal publication consumer are implemented; typed external evidence and provider ambiguity ingestion remain separate integration work. Typed external Research evidence references remain a separate integration contract; manual source URLs are currently the supported evidence. Finish shared platform/access consolidation only with explicit cross-domain ownership, not by duplicating memberships. Provider coverage remains unavailable.
 
 ## Company UI checkpoint
 
@@ -103,3 +106,68 @@ Verification:
 - Logs: `/tmp/company-signals-build.log`, `/tmp/company-signals-typecheck.log`, `/tmp/company-signals-tests.log`, `/tmp/company-signals-lint.log`.
 
 Remaining stage 3 work is recorded above; manual selection currently supplies the canonical company association. Timeline/history reads load the company's complete manual workspace; pagination and large-volume benchmarking must precede provider-scale ingestion. No remote database migration, deployment, push, or PR was performed.
+
+## Signal reports and reassociation checkpoint
+
+Delivered the manual stage 3 review workflow: company-scoped reports, explicit resolution/dismissal, reviewed reassociation, immutable historical company references, atomic financing relocation and transfer history on both company profiles. Contributor/admin writes use current firm membership; viewers inspect reports and history. The review tab loads on first opening and remains mounted, as does the timeline, preserving decision, report and reassociation drafts while the reviewer inspects other views.
+
+The data model deliberately separates a signal's current company from each revision's historical company. A reassociation appends a new revision rather than rewriting history. Report resolution checks a later current revision, including following transfer chains; it does not infer that every correction necessarily fixes the reported problem. That judgment belongs to the reviewer and requires a reason.
+
+
+Migration `0010_signal_reports_reassociation` adds reports and transfer records and separates immutable revision company references from the current signal company. Historical revision numbering stays unique across companies. The generated migration order was adjusted to create the new signal key before its dependent foreign keys. Title snapshots identify reported/transferred events after they leave the original timeline. It was applied only to the dedicated local test database, and tests exercise both a full migration chain in empty isolated schemas and the existing local schema upgrade.
+
+Independent backend review found no confirmed issues. UI review found that refreshing reports and switching signal views unmounted draft forms; both paths now preserve keyed rows/subtrees and disable pending decisions during refresh. Browser coverage checks the retained decision after a rejected resolution, an explicit reload, a timeline visit and a completed transfer. A transient duplicate move-success link was consolidated into the parent confirmation.
+
+Verification for this checkpoint:
+
+- Full workspace tests: 253 app tests passed, 18 unrelated tests skipped; 8 environment tests passed. This includes 75 Company Intelligence tests with no skips.
+- All 17 Company Intelligence browser tests passed, including stale report recovery, read-only reviews, report resolution, retained drafts, destination-version conflicts, dropped-response move replay, unchanged historic revisions, financing relocation, reload persistence and mobile layout.
+- Full workspace typecheck and production build passed. Scoped Company Intelligence Biome checks passed. Full workspace lint is blocked by generated `.next-research-verification` output and unrelated formatting (including `tsconfig.json`); generated output and unrelated implementation were not rewritten.
+- Fresh independent backend review and general UI finish review cleared the new slice. The general reviewer substituted for the unavailable dedicated finish-review role. Desktop/mobile captures: `apps/web/.impeccable/review/signal-reviews-desktop.png` and `signal-reviews-mobile.png`.
+- Browser tests use real HTTP/service/PostgreSQL with fixture membership in isolated local schemas; they do not certify authenticated production Clerk access.
+- Logs: `/tmp/company-reviews-{tests,typecheck,build,lint,e2e}.log`; scoped lint logs use `/tmp/company-reviews-scoped-lint.log` and `company-reviews-browser-lint.log`.
+
+No remote migration, deployment, commit, push or pull request was performed. Company merges, provider integrations and monitoring remain later work. Manual timeline/review history remains unpaginated; provider-scale ingestion still requires pagination and volume verification.
+
+## Company merge checkpoint
+
+Delivered admin-only previews and transactional company merges. The reviewed state includes current facts/pins/signals/financing and historical reports/transfers/audit/redirects. Commit rechecks both versions and the complete state digest under the existing shared firm lock. Explicit pin choices resolve collisions; conservative matching signal candidates require a reason to retain distinct records rather than inferring identity.
+
+Current fact associations move to the survivor, including pin foreign keys; the before-state manifest retains original associations. Signal heads move with new revisions, while historical revisions, reports, transfers and audit events retain their recorded company IDs and remain readable through the canonical company cohort. Existing Pipeline resolution already calls the company profile port, so its saved IDs can resolve canonically without rewriting deal records. No downstream notifications exist yet.
+
+Independent review found a historical-report regression across merged cohorts: transfer traversal compared original IDs with the canonical company ID. The traversal and report destination link now follow historical IDs safely through redirects. PostgreSQL and browser regressions cover the original report surviving both moves and merges. Independent re-review is clean.
+
+
+Merge verification:
+
+- 99 Company Intelligence tests passed without skips, including 12 merge service tests, 10 real PostgreSQL merge tests and 2 HTTP routing/CSRF tests.
+- Full workspace test checkpoint: 277 app tests passed, 18 unrelated tests skipped, plus 8 environment tests passed.
+- All 20 company browser tests passed against real HTTP/service/PostgreSQL in isolated local schemas. New journeys cover admin-only controls, pin/duplicate decisions, stale previews, retained reasons after closing/reopening, lost-response replay, canonical old-link navigation, all evidence/financing retained, inherited reports and their destination links/resolution, and 390px layout.
+- Full workspace typecheck and production build passed. Scoped checks covered 43 source/config/schema/test/design files and passed; `git diff --check` passed. Full workspace lint remains blocked by unrelated generated Research verification outputs and unrelated formatting.
+- Independent backend review cleared after the historical-report fix; a fresh general UI finish reviewer (substituting for the unavailable dedicated role) returned **ship**, with no material findings in desktop/mobile captures at `apps/web/.impeccable/review/company-merge-{desktop,mobile}.png`.
+- Migration `0011_company_merges` was tested from the full empty-schema journal and applied only to the existing dedicated local `company_intelligence_test` database. Browser fixture schemas were removed after the suite.
+- In a disposable PostgreSQL schema, a manifest reconstruction rehearsal restored original fact associations, pin states, signal heads and financing projections, asserted the before-state, then deliberately rolled back. Immutable history and redirects remained intact; this is reconstruction evidence, not an automatic unmerge feature. Operational recovery still needs backups and an operator-reviewed plan, as documented in the development guide.
+- Logs: `/tmp/company-merges-{tests,typecheck,build,lint,e2e,migrate}.log` and `/tmp/company-merges-scoped-lint.log`.
+
+Scope decisions: no signal identities were declared equivalent solely from conservative duplicate keys; explicit duplicate acknowledgment retains each event and funding row. Future reviewed event coalescing requires revision/evidence mappings. Outbox publication, watchlist/feed reconciliation, provider entitlement behavior, annotations and live ingestion remain future integrations, so this checkpoint does not claim their merge semantics are implemented. No remote migration, deployment, commit, push or pull request was performed.
+
+## Durable jobs and transactional publication checkpoint
+
+Delivered fixture-only durable refresh jobs, fenced page commits, capability checkpoints, bounded retries/admin replay, ordered reference-only publication and an idempotent internal outbox consumer. Provider networking, notifications and production worker hosting remain outside this stage. The existing firm lock orders domain writes, job commits, merges and publication sequences.
+
+Merge reconciliation cancels pending/running work on retired source identities, preserves committed outcomes through canonical cohorts, and includes durable state in the reviewed merge snapshot. A worker cannot commit through an expired/replaced lease or after a merge cancels its job. Fixture processing is an explicit disabled-by-default capability; it must not claim live provider coverage.
+
+
+Stage 5 verification:
+
+- 127 Company Intelligence tests passed without skips, including fixture service/runtime tests, 15 real PostgreSQL job/publication tests and HTTP boundary tests.
+- Full workspace tests passed: 317 app tests, 18 unrelated tests skipped, plus 8 environment tests passed.
+- All 23 company browser workflows passed. New coverage includes a dropped enqueue response with identical retry, worker completion and capability status, repeated refresh deduplication, durable reload, failed-job replay, retained reasons across tabs/reloads, stale replay recovery, administrator-only operations and mobile layout.
+- Real worker CLI `--once` was exercised in an isolated database schema. Disabling fixture processing left queued work untouched; enabling it committed both pages, the signal publication and internal receipt. Configuration parsing, stop behavior, bounded concurrency and failure handling also have runtime unit coverage.
+- Full workspace typecheck and production build passed. Scoped Biome checked 53 company source/config/schema/test/design files with no findings; `git diff --check` passed. Full workspace lint remains blocked by unrelated generated Research verification files and unrelated formatting.
+- Migration `0012_durable_company_jobs` passed the full empty-schema journal in isolated tests and was applied only to the dedicated local test database. Fixture schemas were removed afterward.
+- Independent backend review found a status-accounting bug: membership revocation cancelled a final-page job but returned a successful page result, so the runtime counted it as completed. Cancellation now returns false; a runtime regression verifies the completed count remains zero. Independent re-review is clean.
+- Fresh general UI finish reviewer (substituting for the unavailable dedicated role) returned **ship**, with no confirmed findings after inspecting code and the desktop/mobile captures at `apps/web/.impeccable/review/company-jobs-{desktop,mobile}.png`.
+- Logs: `/tmp/company-jobs-{tests,domain-tests,typecheck,build,lint,e2e,migrate}.log` and `/tmp/company-jobs-scoped-lint.log`.
+
+No production worker host, remote database mutation, live provider call, notification, scheduled automation, deployment, commit, push or pull request was performed. Fixture enablement is opt-in. Outbox receipts prove idempotent internal processing; external delivery and recipient policy remain future work. The approved provider contract (D4) and production worker/backup ownership (D5) are still required before live activation.

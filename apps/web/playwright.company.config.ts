@@ -4,7 +4,13 @@ import { defineConfig } from "@playwright/test";
 const chrome = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 export default defineConfig({
   testDir: "./tests",
-  testMatch: ["company.e2e.spec.ts", "company-signals.e2e.spec.ts"],
+  testMatch: [
+    "company.e2e.spec.ts",
+    "company-signals.e2e.spec.ts",
+    "company-reviews.e2e.spec.ts",
+    "company-merges.e2e.spec.ts",
+    "company-jobs.e2e.spec.ts",
+  ],
   fullyParallel: false,
   workers: 1,
   timeout: 45_000,

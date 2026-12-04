@@ -1,5 +1,8 @@
 import { randomUUID } from "node:crypto";
+import type { createDurableJobsService } from "../application/jobs";
+import type { createCompanyMergesService } from "../application/merges";
 import type { createCompanyService } from "../application/service";
+import type { createSignalReviewsService } from "../application/signal-reviews";
 import type { createManualSignalsService } from "../application/signals";
 import { type Actor, CompanyError } from "../domain/types";
 
@@ -7,6 +10,9 @@ type Session = {
   actor: Actor;
   service: ReturnType<typeof createCompanyService>;
   signalsService?: ReturnType<typeof createManualSignalsService>;
+  reviewsService?: ReturnType<typeof createSignalReviewsService>;
+  mergesService?: ReturnType<typeof createCompanyMergesService>;
+  jobsService?: ReturnType<typeof createDurableJobsService>;
 };
 type Dependencies = {
   session(): Promise<Session>;
@@ -71,7 +77,14 @@ export function createCompanyHttpHandler(dependencies: Dependencies) {
     const requestId = randomUUID();
     const responseHeaders = { ...headers, "X-Request-ID": requestId };
     try {
-      const { actor, service, signalsService } = await dependencies.session();
+      const {
+        actor,
+        service,
+        signalsService,
+        reviewsService,
+        mergesService,
+        jobsService,
+      } = await dependencies.session();
       const [resource, companyId, subresource, itemId, action] = path;
       if (
         request.method === "POST" &&
@@ -83,7 +96,63 @@ export function createCompanyHttpHandler(dependencies: Dependencies) {
           { headers: responseHeaders },
         );
       }
+      if (
+        request.method === "POST" &&
+        resource === "company-merges" &&
+        (path.length === 1 || (path.length === 2 && companyId === "preview"))
+      ) {
+        if (!mergesService)
+          throw new CompanyError(
+            "unavailable",
+            "Company merges are temporarily unavailable.",
+          );
+        const body = await mutationBody(request);
+        const result =
+          path.length === 2
+            ? await mergesService.preview(actor, body)
+            : await mergesService.merge(actor, body);
+        return Response.json(result, { headers: responseHeaders });
+      }
+      if (
+        resource === "companies" &&
+        subresource === "jobs" &&
+        (path.length === 3 || (path.length === 5 && action === "replay"))
+      ) {
+        if (!jobsService)
+          throw new CompanyError(
+            "unavailable",
+            "Company refresh jobs are temporarily unavailable.",
+          );
+        if (request.method === "GET" && path.length === 3)
+          return Response.json(await jobsService.workspace(actor, companyId), {
+            headers: responseHeaders,
+          });
+        if (request.method === "POST") {
+          const body = await mutationBody(request);
+          return Response.json(
+            path.length === 3
+              ? await jobsService.enqueue(actor, companyId, body)
+              : await jobsService.replay(actor, companyId, itemId, body),
+            { headers: responseHeaders },
+          );
+        }
+      }
       if (request.method === "GET") {
+        if (
+          resource === "companies" &&
+          path.length === 3 &&
+          subresource === "signal-reviews"
+        ) {
+          if (!reviewsService)
+            throw new CompanyError(
+              "unavailable",
+              "Signal reviews are temporarily unavailable.",
+            );
+          return Response.json(
+            await reviewsService.workspace(actor, companyId),
+            { headers: responseHeaders },
+          );
+        }
         if (
           resource === "companies" &&
           path.length === 3 &&
@@ -148,6 +217,42 @@ export function createCompanyHttpHandler(dependencies: Dependencies) {
       }
       if (request.method === "POST" && resource === "companies") {
         const body = await mutationBody(request);
+        if (
+          path.length === 5 &&
+          ((subresource === "signals" &&
+            ["reports", "reassociation-preview", "reassociation"].includes(
+              action,
+            )) ||
+            (subresource === "signal-reports" && action === "resolution"))
+        ) {
+          if (!reviewsService)
+            throw new CompanyError(
+              "unavailable",
+              "Signal reviews are temporarily unavailable.",
+            );
+          const result =
+            subresource === "signal-reports"
+              ? await reviewsService.resolveReport(
+                  actor,
+                  companyId,
+                  itemId,
+                  body,
+                )
+              : action === "reports"
+                ? await reviewsService.report(actor, companyId, itemId, body)
+                : action === "reassociation-preview"
+                  ? await reviewsService.preview(actor, companyId, itemId, body)
+                  : await reviewsService.reassociate(
+                      actor,
+                      companyId,
+                      itemId,
+                      body,
+                    );
+          return Response.json(result, {
+            status: action === "reports" ? 201 : 200,
+            headers: responseHeaders,
+          });
+        }
         if (
           subresource === "signals" &&
           (path.length === 3 || (path.length === 5 && action === "corrections"))

@@ -1,4 +1,4 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { companySession } from "@/lib/company-intelligence";
 import { CompanyError } from "@/modules/company-intelligence/domain/types";
 import { CompanyAccess } from "@/modules/company-intelligence/presentation/company-access";
@@ -14,6 +14,8 @@ export default async function CompanyPage({
     const { actor, service, signalsService } = await companySession();
     const { id } = await params;
     const initial = await service.profile(actor, id);
+    if (initial.company.id !== id.toLowerCase())
+      redirect(`/companies/${initial.company.id}/`);
     const initialSignals = await signalsService.workspace(actor, id);
     return (
       <CompanyProfile
@@ -21,6 +23,7 @@ export default async function CompanyPage({
         initial={initial}
         initialSignals={initialSignals}
         canEdit={actor.role !== "viewer"}
+        canMerge={actor.role === "admin"}
       />
     );
   } catch (error) {

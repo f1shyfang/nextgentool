@@ -3,6 +3,27 @@ import { describe, expect, it } from "vitest";
 import { loadServerEnv } from "./server-env";
 
 describe("loadServerEnv", () => {
+  it("accepts a verified direct connection alongside the pooled connection", () => {
+    expect(
+      loadServerEnv({
+        DATABASE_URL:
+          "postgres://user:pass@pooled.neon.tech/app?sslmode=verify-full",
+        DATABASE_URL_UNPOOLED:
+          "postgres://user:pass@direct.neon.tech/app?sslmode=verify-full",
+      }),
+    ).toHaveProperty("DATABASE_URL_UNPOOLED");
+  });
+
+  it("rejects a direct remote connection without verified TLS", () => {
+    expect(() =>
+      loadServerEnv({
+        DATABASE_URL: "postgres://user:pass@localhost:5432/app",
+        DATABASE_URL_UNPOOLED:
+          "postgres://user:pass@direct.neon.tech/app?sslmode=require",
+      }),
+    ).toThrow();
+  });
+
   it("rejects a missing DATABASE_URL", () => {
     expect(() => loadServerEnv({})).toThrow();
   });

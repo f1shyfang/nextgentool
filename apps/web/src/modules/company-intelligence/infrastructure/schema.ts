@@ -18,6 +18,8 @@ import {
   varchar,
 } from "drizzle-orm/pg-core";
 import { researchFirms } from "../../research-and-diligence/infrastructure/schema";
+import type { MergeManifest } from "../domain/merge-types";
+import type { SignalReport } from "../domain/signal-review-types";
 import type {
   Financing,
   PartialDate,
@@ -131,7 +133,7 @@ export const intelligenceOverrides = pgTable(
         intelligenceAssertions.field,
         intelligenceAssertions.id,
       ],
-    }),
+    }).onUpdate("cascade"),
     uniqueIndex("intelligence_override_active_field")
       .on(table.firmId, table.companyId, table.field)
       .where(sql`${table.active} = true`),
@@ -196,6 +198,7 @@ export const intelligenceSignals = pgTable(
     updatedAt: time("updated_at").notNull(),
   },
   (table) => [
+    unique("intelligence_signal_firm_id").on(table.firmId, table.id),
     unique("intelligence_signal_firm_company_id").on(
       table.firmId,
       table.companyId,
@@ -233,7 +236,6 @@ export const intelligenceSignalRevisions = pgTable(
   (table) => [
     unique("intelligence_signal_revision_number").on(
       table.firmId,
-      table.companyId,
       table.signalId,
       table.revision,
     ),
@@ -245,12 +247,13 @@ export const intelligenceSignalRevisions = pgTable(
     ),
     foreignKey({
       name: "intelligence_revision_signal_fk",
-      columns: [table.firmId, table.companyId, table.signalId],
-      foreignColumns: [
-        intelligenceSignals.firmId,
-        intelligenceSignals.companyId,
-        intelligenceSignals.id,
-      ],
+      columns: [table.firmId, table.signalId],
+      foreignColumns: [intelligenceSignals.firmId, intelligenceSignals.id],
+    }),
+    foreignKey({
+      name: "intelligence_revision_company_fk",
+      columns: [table.firmId, table.companyId],
+      foreignColumns: [intelligenceCompanies.firmId, intelligenceCompanies.id],
     }),
     check("intelligence_signal_revision_positive", sql`${table.revision} > 0`),
     check(
@@ -329,3 +332,184 @@ export const intelligenceFinancing = pgTable(
     ),
   ],
 );
+
+export const intelligenceSignalReports = pgTable(
+  "intelligence_signal_reports",
+  {
+    id: uuid("id").primaryKey(),
+    firmId: uuid("firm_id").notNull(),
+    companyId: uuid("company_id").notNull(),
+    signalId: uuid("signal_id").notNull(),
+    revisionId: uuid("revision_id").notNull(),
+    title: varchar("title", { length: 300 }).notNull(),
+    kind: text("kind").$type<SignalReport["kind"]>().notNull(),
+    reason: varchar("reason", { length: 2000 }).notNull(),
+    status: text("status").$type<SignalReport["status"]>().notNull(),
+    version: integer("version").notNull(),
+    createdBy: text("created_by").notNull(),
+    createdAt: time("created_at").notNull(),
+    resolutionReason: varchar("resolution_reason", { length: 2000 }),
+    resolvedBy: text("resolved_by"),
+    resolvedAt: time("resolved_at"),
+  },
+  (table) => [
+    foreignKey({
+      name: "intelligence_report_revision_fk",
+      columns: [
+        table.firmId,
+        table.companyId,
+        table.signalId,
+        table.revisionId,
+      ],
+      foreignColumns: [
+        intelligenceSignalRevisions.firmId,
+        intelligenceSignalRevisions.companyId,
+        intelligenceSignalRevisions.signalId,
+        intelligenceSignalRevisions.id,
+      ],
+    }),
+    check(
+      "intelligence_report_kind",
+      sql`${table.kind} IN ('incorrect_company', 'duplicate', 'unreliable')`,
+    ),
+    check(
+      "intelligence_report_status",
+      sql`${table.status} IN ('open', 'resolved', 'dismissed')`,
+    ),
+    check("intelligence_report_version", sql`${table.version} > 0`),
+    check("intelligence_report_reason", sql`length(trim(${table.reason})) > 0`),
+    check(
+      "intelligence_report_resolution",
+      sql`(${table.status} = 'open' AND ${table.resolutionReason} IS NULL AND ${table.resolvedBy} IS NULL AND ${table.resolvedAt} IS NULL) OR (${table.status} <> 'open' AND ${table.resolutionReason} IS NOT NULL AND length(trim(${table.resolutionReason})) > 0 AND ${table.resolvedBy} IS NOT NULL AND ${table.resolvedAt} IS NOT NULL)`,
+    ),
+    index("intelligence_report_queue").on(
+      table.firmId,
+      table.companyId,
+      table.createdAt,
+    ),
+  ],
+);
+
+export const intelligenceSignalTransfers = pgTable(
+  "intelligence_signal_transfers",
+  {
+    id: uuid("id").primaryKey(),
+    firmId: uuid("firm_id").notNull(),
+    signalId: uuid("signal_id").notNull(),
+    fromCompanyId: uuid("from_company_id").notNull(),
+    toCompanyId: uuid("to_company_id").notNull(),
+    fromCompanyName: varchar("from_company_name", { length: 200 }).notNull(),
+    toCompanyName: varchar("to_company_name", { length: 200 }).notNull(),
+    title: varchar("title", { length: 300 }).notNull(),
+    reason: varchar("reason", { length: 2000 }).notNull(),
+    createdBy: text("created_by").notNull(),
+    createdAt: time("created_at").notNull(),
+  },
+  (table) => [
+    foreignKey({
+      name: "intelligence_transfer_signal_fk",
+      columns: [table.firmId, table.signalId],
+      foreignColumns: [intelligenceSignals.firmId, intelligenceSignals.id],
+    }),
+    foreignKey({
+      name: "intelligence_transfer_source_fk",
+      columns: [table.firmId, table.fromCompanyId],
+      foreignColumns: [intelligenceCompanies.firmId, intelligenceCompanies.id],
+    }),
+    foreignKey({
+      name: "intelligence_transfer_target_fk",
+      columns: [table.firmId, table.toCompanyId],
+      foreignColumns: [intelligenceCompanies.firmId, intelligenceCompanies.id],
+    }),
+    check(
+      "intelligence_transfer_distinct",
+      sql`${table.fromCompanyId} <> ${table.toCompanyId}`,
+    ),
+    check(
+      "intelligence_transfer_reason",
+      sql`length(trim(${table.reason})) > 0`,
+    ),
+    index("intelligence_transfer_source").on(
+      table.firmId,
+      table.fromCompanyId,
+      table.createdAt,
+    ),
+    index("intelligence_transfer_target").on(
+      table.firmId,
+      table.toCompanyId,
+      table.createdAt,
+    ),
+  ],
+);
+
+export const intelligenceCompanyMerges = pgTable(
+  "intelligence_company_merges",
+  {
+    id: uuid("id").primaryKey(),
+    firmId: uuid("firm_id").notNull(),
+    sourceCompanyId: uuid("source_company_id").notNull(),
+    survivorCompanyId: uuid("survivor_company_id").notNull(),
+    actorId: text("actor_id").notNull(),
+    reason: varchar("reason", { length: 2000 }).notNull(),
+    digest: text("digest").notNull(),
+    decisions: jsonb("decisions").$type<MergeManifest["decisions"]>().notNull(),
+    duplicateReason: varchar("duplicate_reason", { length: 2000 }),
+    before: jsonb("before").$type<Record<string, unknown>>().notNull(),
+    after: jsonb("after").$type<Record<string, unknown>>().notNull(),
+    createdAt: time("created_at").notNull(),
+  },
+  (table) => [
+    unique("intelligence_merge_firm_id").on(table.firmId, table.id),
+    foreignKey({
+      columns: [table.firmId, table.sourceCompanyId],
+      foreignColumns: [intelligenceCompanies.firmId, intelligenceCompanies.id],
+    }),
+    foreignKey({
+      columns: [table.firmId, table.survivorCompanyId],
+      foreignColumns: [intelligenceCompanies.firmId, intelligenceCompanies.id],
+    }),
+    check(
+      "intelligence_merge_distinct",
+      sql`${table.sourceCompanyId} <> ${table.survivorCompanyId}`,
+    ),
+    check("intelligence_merge_reason", sql`length(trim(${table.reason})) > 0`),
+  ],
+);
+
+export const intelligenceCompanyRedirects = pgTable(
+  "intelligence_company_redirects",
+  {
+    firmId: uuid("firm_id").notNull(),
+    sourceCompanyId: uuid("source_company_id").primaryKey(),
+    targetCompanyId: uuid("target_company_id").notNull(),
+    mergeId: uuid("merge_id").notNull(),
+    createdAt: time("created_at").notNull(),
+  },
+  (table) => [
+    foreignKey({
+      columns: [table.firmId, table.sourceCompanyId],
+      foreignColumns: [intelligenceCompanies.firmId, intelligenceCompanies.id],
+    }),
+    foreignKey({
+      columns: [table.firmId, table.targetCompanyId],
+      foreignColumns: [intelligenceCompanies.firmId, intelligenceCompanies.id],
+    }),
+    foreignKey({
+      columns: [table.firmId, table.mergeId],
+      foreignColumns: [
+        intelligenceCompanyMerges.firmId,
+        intelligenceCompanyMerges.id,
+      ],
+    }),
+    check(
+      "intelligence_redirect_distinct",
+      sql`${table.sourceCompanyId} <> ${table.targetCompanyId}`,
+    ),
+    index("intelligence_redirect_target").on(
+      table.firmId,
+      table.targetCompanyId,
+    ),
+  ],
+);
+
+export * from "./jobs-schema";

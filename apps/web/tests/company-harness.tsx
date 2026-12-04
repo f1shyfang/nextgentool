@@ -7,7 +7,10 @@ import { resolve } from "node:path";
 import { env } from "@repo/env/server";
 import { build } from "esbuild";
 import postgres from "postgres";
+import { createDurableJobsService } from "../src/modules/company-intelligence/application/jobs";
+import { createCompanyMergesService } from "../src/modules/company-intelligence/application/merges";
 import { createCompanyService } from "../src/modules/company-intelligence/application/service";
+import { createSignalReviewsService } from "../src/modules/company-intelligence/application/signal-reviews";
 import { createManualSignalsService } from "../src/modules/company-intelligence/application/signals";
 import type { Actor } from "../src/modules/company-intelligence/domain/types";
 import { createCompanyRepository } from "../src/modules/company-intelligence/infrastructure/repository";
@@ -30,6 +33,7 @@ const contributor: Actor = {
   firmId,
   role: "contributor",
 };
+const administrator: Actor = { userId: "TEST_admin", firmId, role: "admin" };
 const viewer: Actor = { userId: "TEST_viewer", firmId, role: "viewer" };
 const service = createCompanyService({
   repository,
@@ -38,6 +42,19 @@ const service = createCompanyService({
 const signalsService = createManualSignalsService({
   repository: repository.signals,
   clock: { id: randomUUID, now: () => new Date().toISOString() },
+});
+const reviewsService = createSignalReviewsService({
+  repository: repository.reviews,
+  clock: { id: randomUUID, now: () => new Date().toISOString() },
+});
+const mergesService = createCompanyMergesService({
+  repository: repository.merges,
+  clock: { id: randomUUID, now: () => new Date().toISOString() },
+});
+const jobsService = createDurableJobsService({
+  repository: repository.jobs,
+  clock: { id: randomUUID, now: () => new Date().toISOString() },
+  enabled: true,
 });
 const migrationRoot = new URL("../drizzle/", import.meta.url);
 const journal = JSON.parse(
@@ -50,11 +67,11 @@ for (const { tag } of journal.entries) {
       await sql.unsafe(statement.replaceAll('"public".', `"${schema}".`));
 }
 await sql`INSERT INTO research_firms (id, name, state) VALUES (${firmId}, 'TEST Investment team', '{}'::jsonb)`;
-for (const actor of [contributor, viewer])
+for (const actor of [contributor, viewer, administrator])
   await sql`INSERT INTO research_memberships (user_id, firm_id, role) VALUES (${actor.userId}, ${firmId}, ${actor.role})`;
 const bundle = await build({
   stdin: {
-    contents: `import React from 'react'; import {createRoot} from 'react-dom/client'; import {CompanyDirectory} from './src/modules/company-intelligence/presentation/company-directory'; import {CompanyProfile} from './src/modules/company-intelligence/presentation/company-profile'; import {CompanyShell} from './src/modules/company-intelligence/presentation/company-shell'; fetch('/test/initial?'+new URLSearchParams(location.search).toString()+'&path='+encodeURIComponent(location.pathname)).then(r=>r.json()).then(data=>createRoot(document.getElementById('root')).render(<CompanyShell>{data.profile?<CompanyProfile initial={data.profile} initialSignals={data.signals} canEdit={data.canEdit}/>:<CompanyDirectory initial={data.directory} canEdit={data.canEdit} query={data.query}/>}</CompanyShell>));`,
+    contents: `import React from 'react'; import {createRoot} from 'react-dom/client'; import {CompanyDirectory} from './src/modules/company-intelligence/presentation/company-directory'; import {CompanyProfile} from './src/modules/company-intelligence/presentation/company-profile'; import {CompanyShell} from './src/modules/company-intelligence/presentation/company-shell'; fetch('/test/initial?'+new URLSearchParams(location.search).toString()+'&path='+encodeURIComponent(location.pathname)).then(r=>r.json()).then(data=>createRoot(document.getElementById('root')).render(<CompanyShell>{data.profile?<CompanyProfile initial={data.profile} initialSignals={data.signals} canEdit={data.canEdit} canMerge={data.canMerge}/>:<CompanyDirectory initial={data.directory} canEdit={data.canEdit} query={data.query}/>}</CompanyShell>));`,
     loader: "tsx",
     resolveDir: resolve("."),
   },
@@ -68,7 +85,9 @@ const server = createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", "http://127.0.0.1:4327");
   const currentActor = req.headers.cookie?.includes("TEST_viewer=1")
     ? viewer
-    : contributor;
+    : req.headers.cookie?.includes("TEST_admin=1")
+      ? administrator
+      : contributor;
   const send = (value: unknown) => {
     res.setHeader("Content-Type", "application/json");
     res.end(JSON.stringify(value));
@@ -76,21 +95,71 @@ const server = createServer(async (req, res) => {
   try {
     if (url.pathname === "/test/reset") {
       await sql`TRUNCATE intelligence_financing, intelligence_signal_revisions, intelligence_signals, intelligence_requests, intelligence_audit, intelligence_overrides, intelligence_assertions, intelligence_companies CASCADE`;
-      res.setHeader("Set-Cookie", "TEST_viewer=; Path=/; Max-Age=0");
+      res.setHeader("Set-Cookie", [
+        "TEST_viewer=; Path=/; Max-Age=0",
+        "TEST_admin=; Path=/; Max-Age=0",
+      ]);
       send({ ok: true });
       return;
     }
     if (
       url.pathname === "/test/viewer" ||
-      url.pathname === "/test/contributor"
+      url.pathname === "/test/contributor" ||
+      url.pathname === "/test/admin"
     ) {
-      res.setHeader(
-        "Set-Cookie",
+      res.setHeader("Set-Cookie", [
         url.pathname.endsWith("viewer")
           ? "TEST_viewer=1; Path=/"
           : "TEST_viewer=; Path=/; Max-Age=0",
-      );
+        url.pathname.endsWith("admin")
+          ? "TEST_admin=1; Path=/"
+          : "TEST_admin=; Path=/; Max-Age=0",
+      ]);
       send({ ok: true });
+      return;
+    }
+    if (url.pathname === "/test/process-jobs") {
+      let pages = 0;
+      for (let count = 0; count < 5; count++) {
+        const lease = await repository.jobs.claim(
+          new Date().toISOString(),
+          30000,
+        );
+        if (!lease) break;
+        for (let page = lease.job.checkpoint; page < 2; page++) {
+          if (
+            await repository.jobs.commitPage(
+              lease,
+              new Date().toISOString(),
+              30000,
+            )
+          )
+            pages++;
+        }
+      }
+      send({
+        pages,
+        publications: await repository.jobs.consumePublications(
+          new Date().toISOString(),
+          100,
+        ),
+      });
+      return;
+    }
+    if (url.pathname === "/test/fail-job") {
+      const lease = await repository.jobs.claim(
+        new Date().toISOString(),
+        30000,
+      );
+      if (!lease) throw new Error("TEST expected a queued job");
+      send({
+        failed: await repository.jobs.fail(
+          lease,
+          new Date().toISOString(),
+          "invalid_fixture",
+          false,
+        ),
+      });
       return;
     }
     if (url.pathname === "/test/initial") {
@@ -109,6 +178,7 @@ const server = createServer(async (req, res) => {
           ? null
           : await service.listCompanies(currentActor, { q: query }),
         canEdit: currentActor.role !== "viewer",
+        canMerge: currentActor.role === "admin",
         query,
       });
       return;
@@ -138,7 +208,14 @@ const server = createServer(async (req, res) => {
         session: async () => {
           const actor = await repository.actorFor(currentActor.userId);
           if (!actor) throw new Error("TEST fixture membership missing");
-          return { actor, service, signalsService };
+          return {
+            actor,
+            service,
+            signalsService,
+            reviewsService,
+            mergesService,
+            jobsService,
+          };
         },
         logError: (name, id) => console.error(name, id),
       });
@@ -179,6 +256,15 @@ const server = createServer(async (req, res) => {
       res.writeHead(404);
       res.end();
       return;
+    }
+    const companyPathId = url.pathname.match(/^\/companies\/([^/]+)\/?$/)?.[1];
+    if (companyPathId) {
+      const profile = await service.profile(currentActor, companyPathId);
+      if (profile.company.id !== companyPathId.toLowerCase()) {
+        res.writeHead(307, { Location: `/companies/${profile.company.id}/` });
+        res.end();
+        return;
+      }
     }
     res.setHeader("Content-Type", "text/html");
     res.end(

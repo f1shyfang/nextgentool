@@ -135,3 +135,111 @@ pnpm --filter @repo/web test:company:e2e
 The browser suite starts a standalone server bound only to `127.0.0.1:4327`, builds the real UI, and uses the real HTTP handler/application/repository against a randomly named PostgreSQL schema. It refuses a remote test database and drops its fixture schema on graceful shutdown. Its injected fixture sessions exist only in the test harness, which is never imported by production routes. Clerk login/membership provisioning must still be verified separately with a real test account.
 
 The suite now includes profile and signal/financing journeys plus cross-view concurrency and uncertain-response replay. It prefers installed Google Chrome on this Mac; elsewhere install Playwright Chromium with `pnpm --filter @repo/web exec playwright install chromium` first. CI installs Chromium with its required operating-system dependencies.
+
+## Signal reports and company reassociation
+
+The manual review slice adds a company-scoped review workspace. Contributor/admin members can report an incorrect company, duplicate coverage, or unreliable evidence. Reports retain the reported company, signal and revision IDs. Resolving a report requires a later current revision; dismissal requires an explicit reason. The reviewer remains responsible for checking that the correction addresses the report.
+
+Reassociation is a signal operation, distinct from merging company records. Search for the destination, inspect a preview, and confirm with a reason. Commit rechecks both company versions and the signal version. An exact duplicate at the destination requires a separate reason to retain distinct events. It never automatically combines events or their sources.
+
+The transaction removes the old financing projection, changes the current company association, appends a revision with the original payload, rebuilds eligible financing at the destination, and records transfer history plus audit events for both companies. Prior revisions keep the company recorded at the time. Reports remain at the company where they were raised. Shared firm write serialization and request replay apply to these operations too.
+
+Company-scoped endpoints beneath `/api/company-intelligence/companies/:companyId/`:
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `signal-reviews/` | Reports and inbound/outbound transfer history |
+| POST | `signals/:signalId/reports/` | Report the expected current signal version |
+| POST | `signal-reports/:reportId/resolution/` | Resolve or dismiss an open report with its expected version |
+| POST | `signals/:signalId/reassociation-preview/` | Inspect destination, versions, financing effect and duplicate candidate |
+| POST | `signals/:signalId/reassociation/` | Confirm the move with reviewed source/target/signal versions |
+
+All writes include a request ID. Preview is read-only but uses the same authenticated, same-origin JSON boundary. Viewers can inspect reviews and transfer history. No provider ambiguity ingestion, automatic resolution, company merge, or downstream notification delivery is implied by this manual workflow.
+
+## Company merge previews and transactional merges
+
+An administrator opens **Merge company** on the source profile, searches for the company to keep, and previews the effects. The surviving record retains its registry name/domain. The retired source remains an alias for matching and navigation. Search returns canonical companies once, including when a query matches a retired name/domain; pagination applies to that canonical result.
+
+`POST /api/company-intelligence/company-merges/preview/` accepts `sourceCompanyId` and `survivorCompanyId`. The result includes both company versions, a SHA-256 state digest, affected record counts, active pin conflicts with their evidence, and conservative signal duplicate candidates. Preview is admin-only and read-only. It uses the same authenticated, same-origin JSON boundary as other requests.
+
+`POST /api/company-intelligence/company-merges/` accepts those IDs plus `requestId`, `expectedSourceVersion`, `expectedSurvivorVersion`, `digest`, `reason`, and `decisions`. Each decision is `{field, overrideId}` for exactly one conflicting pin field; `overrideId: null` releases both pins. Source-only pins remain active. Matching signal candidates require `duplicateReason` acknowledging why their records will remain separate. Matching titles/dates/terms are insufficient proof of event identity, so this slice preserves both signals and financing entries for later reviewed correction rather than automatically combining them.
+
+The transaction rechecks all reviewed state under the shared firm lock, including report changes that do not increment company versions. It releases losing pins, moves source assertions and their pin references, transfers signal heads with new immutable revisions, rebuilds financing, increments both company versions, writes a merge manifest and audits, and creates the redirect. An exception rolls back every effect. An identical retry returns the recorded result even after the source is retired.
+
+| Record | Merge behavior |
+|---|---|
+| Company registry | Keep both rows; source redirects permanently through any later merge chain |
+| Current assertions and pins | Move association to survivor; preserve IDs, values, sources and review status; preserve original association in the manifest |
+| Active pin collision | Explicitly choose either pin or release both before foreign-key cascade |
+| Signal heads | Move to survivor; keep distinct IDs and append an association revision |
+| Signal revisions | Retain original company, payload, evidence and sequence numbers |
+| Financing projection | Remove source projection and rebuild at survivor from the new eligible revision |
+| Reports, transfer records and audit | Retain historical IDs and read through the canonical company's merged cohort |
+| Request outcomes | Retain original request/fingerprint/result for idempotency |
+| Earlier redirects | Keep chain and resolve to current survivor; cycles and merges into retired records are rejected |
+| Pipeline company references | Keep saved IDs; existing lookup calls `service.profile`, which returns the canonical company and link |
+
+Old company profile pages navigate to the current survivor after authenticated resolution. Old API reads return canonical research. A new write using a retired company ID returns `409` with a canonical company link; callers must load the survivor and review its current version rather than silently applying a stale draft. Historical report resolution follows signal transfers across merged cohorts, including retired destinations.
+
+### Merge reconciliation checklist
+
+Every future company child store must declare whether it moves, keeps historical IDs, or is reconciled separately; join the preview digest, manifest and atomicity tests; invalidate stale previews when it changes; and specify access rules after a merge. Providers, aliases beyond registry name/domain, annotations, licensed-source policies, watchlists, feeds, jobs and outbox publication are not implemented by this manual merge slice. Their future integration must extend the same transaction and tests. No adjacent domain's deal/research rows are rewritten.
+
+### Recovery and rollout
+
+Migration `0011_company_merges` adds manifests/redirects and changes the assertion-to-pin foreign key to cascade association updates. All earlier migrations remain in the journal. Apply it to the intended environment before using this feature. This work applied it only to the dedicated local test database.
+
+There is no automatic unmerge endpoint. The private `intelligence_company_merges` row stores the source/survivor before-state, facts/pins, full signal/revision/financing snapshots, historical report/transfer/audit/redirect references, explicit decisions, generated revision mappings and resulting versions. Operators should preserve the database backup and manifest before attempting recovery. A merge manifest is an operation record, not a replacement for a full backup.
+
+For an incorrect merge, stop affected writes, identify the merge and any later merges/corrections, restore a backup into a disposable database, and compare it with the manifest. Rehearse a recovery plan there before changing shared data. Preserve subsequently authored evidence and immutable histories rather than blindly overwriting them with older snapshots. Review redirect chains, current assertion/pin associations, signal heads/revisions, financing, open reports, adjacent references and idempotency results together. A local manifest reconstruction rehearsal restores original fact associations, pin states, signal heads and financing projections inside a disposable test transaction, verifies the before-state, then deliberately rolls back. It retains redirect and immutable history records and therefore does not constitute complete unmerge. Full operational recovery and re-enabling writes require an operator-reviewed plan; the application deliberately offers no one-click reversal.
+
+## Durable fixture jobs and transactional publication
+
+The administrator's **Refresh jobs** tab is a verification workspace for fixture processing. It does not connect a live provider. An explicit refresh adds clearly labeled sample profile evidence and one sample product event to the selected company. Fixture jobs are disabled by default; existing job/publication history remains readable by administrators.
+
+Company-scoped endpoints under `/api/company-intelligence/companies/:companyId/`:
+
+| Method | Path | Behavior |
+|---|---|---|
+| GET | `jobs/` | Administrator-only recent jobs, capability results and reference-only publications |
+| POST | `jobs/` | Enqueue/coalesce a fixture refresh; requires a request ID and enabled fixture flag |
+| POST | `jobs/:jobId/replay/` | Replay failed/cancelled work with `expectedVersion`, `reason` and request ID |
+
+Repeated active refresh requests coalesce under the shared firm lock. Identical request retries return the recorded outcome. A fresh request after success starts a new refresh run, but recorded page outcomes prevent extra assertions or signals. Job history is bounded to recent records in the UI; this is not a full export or audit-search endpoint.
+
+Each job is a persisted refresh run with separate `profile` and `signals` capability results. The `starter_v1` fixture has two pages. A worker claims due work under a firm lock followed by a job lock, increments its attempt, and obtains a new token/deadline. Renew, failure and page commit all verify that the job is still running with the current token and an unexpired lease. A reclaimed or cancelled job cannot accept a stale worker's commit.
+
+Page commit rechecks the requesting member's current firm role and atomically records domain data, deduplication outcome, company version/audit, capability result, checkpoint and publication. A crash before commit leaves none of these changes; a crash afterward resumes at the next checkpoint. Revoked membership cancels the run. Retryable errors use bounded exponential backoff with jitter, up to six claims in a 24-hour attempt window. Terminal failures remain inspectable with safe error codes. Administrator replay is audited, resets the attempt window, and retains successful checkpoints; it does not erase completed capability evidence.
+
+### Local worker commands
+
+Apply migration `0012_durable_company_jobs` before enabling processing. Use the intended database configuration; all implementation verification used only the dedicated local test database and disposable schemas.
+
+Set `COMPANY_FIXTURE_JOBS_ENABLED=true` in the web process to permit the explicit fixture-refresh action. Start a separately configured worker with:
+
+```sh
+COMPANY_WORKER_ENABLED=true COMPANY_FIXTURE_JOBS_ENABLED=true pnpm --filter @repo/web company:worker --once
+```
+
+Omit `--once` for bounded batches with polling. The command uses the app's existing `.env`/`.env.local` loading and `DATABASE_URL`; it does not require Clerk secrets or provider credentials. `COMPANY_WORKER_ENABLED=true` with fixture processing disabled still consumes internal publications, while leaving fixture jobs queued. Both flags default to `false`.
+
+| Setting | Default | Bounds |
+|---|---|---|
+| `COMPANY_WORKER_LEASE_MS` | 30000 | 5000–300000 |
+| `COMPANY_WORKER_POLL_MS` | 2000 | 100–60000 |
+| `COMPANY_WORKER_BATCH_SIZE` | 20 | 1–100 |
+| `COMPANY_WORKER_CONCURRENCY` | 1 | 1–4 |
+
+SIGINT/SIGTERM stops new claims after the current page completes. An interrupted unfinished job remains resumable after its lease expires. Infrastructure errors stop the worker with a nonzero exit code; restart it to resume persisted work. Logs contain aggregate outcomes and safe error messages, not private source payloads. This command supplies a local polling entry point; production hosting, supervision, scheduling, backup ownership and deployment secrets remain decision D5. No recurring automation or remote worker was installed.
+
+### Publication ordering and replay
+
+Signal creation/corrections/reassociations and company merges append immutable outbox envelopes inside their existing transactions. A per-firm numeric sequence is incremented in that transaction under the shared firm lock, so a later committed publication cannot overtake an earlier one. Rolled-back changes publish nothing and do not consume a sequence. Serialized sequence values are decimal strings to avoid JavaScript integer precision loss.
+
+Schema version 1 envelopes carry only IDs/references, event type, material-change flag, policy version, correlation ID, recorded company context and sequence/time. They contain no title, summary, source URL, financing terms or evidence text. A merge emits its own event as well as the association revisions for moved signals. Source-only corrections publish with `material=false`. Existing historical records are not backfilled when this migration is applied.
+
+The worker's `intelligence-internal-v1` consumer records a receipt and advances its per-firm watermark atomically in sequence order. Replaying an earlier watermark encounters the same event IDs and cannot duplicate receipts. This proves an internal transactional consumer, not exactly-once delivery to an external service. It sends no notifications. Future monitoring consumers must apply their own current access and subscription rules and use transactional idempotency for their effects.
+
+Merges retain historical outbox references and ingestion outcomes, include durable records in the preview digest/manifest, and cancel queued/running jobs on the retired source. Their leases are cleared and attempts cannot commit afterward. Committed fixture outcomes are found through the canonical company cohort, so a later refresh of the survivor does not repeat them. An administrator can explicitly replay a cancelled job at the survivor when no other refresh is active.
+
+The new tables are `intelligence_jobs`, `intelligence_refresh_capabilities`, `intelligence_ingestion_outcomes`, `intelligence_publication_clock`, `intelligence_outbox`, `intelligence_publication_checkpoints`, and `intelligence_publication_receipts`. Any recovery/reconciliation plan must include these stores: preserve immutable events/outcomes, reconcile checkpoints/receipts together, and invalidate active job leases before resuming processing. Publication consumers must not treat a restored watermark as permission to duplicate their external effects.

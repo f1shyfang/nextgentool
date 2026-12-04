@@ -4,7 +4,7 @@ A pnpm workspace containing the NextGen website, authenticated investment tools,
 
 ## NextGen Ventures application
 
-[`apps/web`](apps/web/README.md) is the single NextGen application. It includes the 22-page public website, Clerk sign-in and sign-up, the protected `/dashboard/`. Investment tools under development will extend this app. The standalone replica has been consolidated into this workspace app.
+[`apps/web`](apps/web/README.md) is the single NextGen application. It includes the 22-page public website, Clerk sign-in and sign-up, the protected `/dashboard/`, and the investment tools at `/pipeline/`, `/research/`, and `/knowledge/`. The standalone replica has been consolidated into this workspace app.
 
 Run `pnpm dev` from the repository root. Production runs as a Next.js server; static export cannot serve authenticated routes.
 
@@ -28,6 +28,12 @@ cp apps/web/.env.example apps/web/.env
 Set `DATABASE_URL` in `.env` to a PostgreSQL connection string. The application build uses this variable when validating its environment. A local example is included in `apps/web/.env.example`; remote databases must include `sslmode=verify-full`.
 
 Set `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY` in the ignored `apps/web/.env.local` to enable authentication. Use the existing NextGen Clerk application. Keep secrets out of version control.
+
+### Neon database
+
+This checkout is linked to Neon project `young-forest-95593920`, branch `production`, in organization `org-lucky-block-10556293`. [Neon setup and verification](docs/neon-setup.md) records the configuration and checks.
+
+`neon deploy` refreshes Neon-managed variables in the ignored root `.env.local`. Root `dev`, `build`, `start`, and database commands load that environment before invoking the web package. App traffic uses the pooled `DATABASE_URL`; migrations prefer `DATABASE_URL_UNPOOLED`. The command wrapper upgrades Neon connections to verified TLS without displaying credentials.
 
 ## Run locally
 

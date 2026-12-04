@@ -1,6 +1,21 @@
 {
   "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
     "ignoreValues": [
+      {
+        "rule": "overused-font",
+        "value": "arial",
+        "files": ["apps/web/src/app/globals.css"],
+        "createdAt": "2026-10-24T11:17:20.767Z",
+        "reason": "Codex review: shared incumbent investment-tool body typography is intentionally preserved per apps/web/PRODUCT.md; Deal Pipeline uses scoped Urbanist and Space Grotesk in pipeline.css."
+      },
+      {
+        "rule": "overused-font",
+        "value": "arial",
+        "createdAt": "2026-10-24T11:39:25.439Z",
+        "reason": "Agent decision: Company Intelligence extends the established investment-tool typography; apps/web/PRODUCT.md requires preserving it, and apps/web/src/app/research/research.css uses Arial. This is an incumbent-system exception, not a user-confirmed font choice."
+      },
       {
         "rule": "overused-font",
         "value": "space grotesk",

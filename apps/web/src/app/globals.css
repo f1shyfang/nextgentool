@@ -27,3 +27,30 @@ textarea {
   background: #c4e9dc;
   color: #172e35;
 }
+.research-setup {
+  max-width: 44rem;
+  margin: 12vh auto;
+  padding: 2rem;
+  line-height: 1.65;
+}
+.research-setup h1 {
+  font-size: clamp(2rem, 5vw, 3.5rem);
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+}
+.research-setup a {
+  color: #147d74;
+}
+.research-setup button {
+  padding: 0.75rem 1.25rem;
+  background: #147d74;
+  color: white;
+  border: 0;
+  cursor: pointer;
+}
+.research-account {
+  position: fixed;
+  top: 1rem;
+  right: 1.25rem;
+  z-index: 20;
+}

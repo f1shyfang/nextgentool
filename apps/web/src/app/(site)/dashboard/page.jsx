@@ -14,6 +14,18 @@ const destinations = [
     action: "Open company research",
   },
   {
+    title: "Source library",
+    description: "Find your team's documents and research notes.",
+    href: "/knowledge/",
+    action: "Open source library",
+  },
+  {
+    title: "Research & Diligence",
+    description: "Work through company research and supporting evidence.",
+    href: "/research/",
+    action: "Open research",
+  },
+  {
     title: "Deal Pipeline",
     description: "Follow investment opportunities from first look to decision.",
     href: "/pipeline",

@@ -10,6 +10,8 @@ import {
   type Profile,
 } from "../domain/types";
 import { companyGet, useCompanyMutation } from "./client-api";
+import { CompanyJobs } from "./company-jobs";
+import { CompanyMerge } from "./company-merge";
 import { CompanySignals } from "./company-signals";
 
 const labels: Record<Field, string> = {
@@ -51,15 +53,18 @@ export function CompanyProfile({
   initial,
   initialSignals,
   canEdit,
+  canMerge = false,
 }: {
   initial: Profile;
   initialSignals?: SignalWorkspace;
   canEdit: boolean;
+  canMerge?: boolean;
 }) {
   const [profile, setProfile] = useState(initial);
-  const [view, setView] = useState<"overview" | "evidence" | "signals">(
-    "overview",
-  );
+  const [view, setView] = useState<
+    "overview" | "evidence" | "signals" | "jobs"
+  >("overview");
+  const [jobsOpened, setJobsOpened] = useState(false);
   const [signalWorkspace, setSignalWorkspace] = useState<SignalWorkspace>(
     initialSignals ?? {
       companyVersion: initial.company.version,
@@ -270,6 +275,12 @@ export function CompanyProfile({
           </button>
         )}
       </header>
+      {canMerge && (
+        <CompanyMerge
+          company={profile.company}
+          disabled={mutation.pending || refreshing}
+        />
+      )}
       <p className="ci-summary">
         A shared view of company facts and the evidence behind them. Review
         sources and observation dates before relying on a claim.
@@ -457,6 +468,19 @@ export function CompanyProfile({
         >
           Evidence ({profile.assertions.length})
         </button>
+        {canMerge && (
+          <button
+            type="button"
+            className="ci-secondary"
+            aria-pressed={view === "jobs"}
+            onClick={() => {
+              setJobsOpened(true);
+              setView("jobs");
+            }}
+          >
+            Refresh jobs
+          </button>
+        )}
       </nav>
       {view === "overview" ? (
         <section className="ci-section" aria-labelledby="overview-title">
@@ -624,6 +648,11 @@ export function CompanyProfile({
           </div>
         </section>
       ) : null}
+      {canMerge && jobsOpened && (
+        <div hidden={view !== "jobs"}>
+          <CompanyJobs companyId={profile.company.id} />
+        </div>
+      )}
       <div hidden={view !== "signals"}>
         <CompanySignals
           initial={signalWorkspace}

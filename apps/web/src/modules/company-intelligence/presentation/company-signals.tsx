@@ -13,6 +13,10 @@ import {
   signalStatuses,
 } from "../domain/signal-types";
 import { CompanyApiError, companyGet, useCompanyMutation } from "./client-api";
+import {
+  CompanySignalActions,
+  CompanySignalReviews,
+} from "./company-signal-reviews";
 
 const label = (value: string) => value.replaceAll("_", " ");
 const latest = (detail: SignalDetail) =>
@@ -113,7 +117,12 @@ export function CompanySignals({
   const [refreshing, setRefreshing] = useState(false);
   const [message, setMessage] = useState("");
   const [localError, setLocalError] = useState("");
-  const [view, setView] = useState<"signals" | "financing">("signals");
+  const [view, setView] = useState<"signals" | "financing" | "reviews">(
+    "signals",
+  );
+  const [movedTo, setMovedTo] = useState<string | null>(null);
+  const [reviewsOpened, setReviewsOpened] = useState(false);
+  const [reviewEpoch, setReviewEpoch] = useState(0);
   const [filters, setFilters] = useState(emptyFilters);
   const [timelineDraft, setTimelineDraft] = useState(emptyTimelineFilters);
   const [timelineFilters, setTimelineFilters] = useState(emptyTimelineFilters);
@@ -276,6 +285,28 @@ export function CompanySignals({
       "Signal saved. The company timeline and financing history are updated.",
     );
   }
+  async function reviewChanged(targetCompanyId?: string) {
+    if (targetCompanyId) {
+      setMovedTo(targetCompanyId);
+      setMessage("Signal moved. Both company histories record the transfer.");
+    }
+    setRefreshing(true);
+    setLocalError("");
+    setReviewEpoch((value) => value + 1);
+    try {
+      const value = await companyGet<SignalWorkspace>(`${base}signals/`);
+      setWorkspace(value);
+      await onSaved(value);
+      setRounds(null);
+    } catch {
+      setStale(true);
+      setLocalError(
+        "The review was saved, but the latest signals could not be loaded. Load latest signals before making another change.",
+      );
+    } finally {
+      setRefreshing(false);
+    }
+  }
   async function loadFinancing(event?: FormEvent<HTMLFormElement>) {
     event?.preventDefault();
     setLoadingRounds(true);
@@ -347,10 +378,24 @@ export function CompanySignals({
         >
           Financing history
         </button>
+        <button
+          type="button"
+          className="ci-secondary"
+          aria-pressed={view === "reviews"}
+          onClick={() => {
+            setReviewsOpened(true);
+            setView("reviews");
+          }}
+        >
+          Reports and transfers
+        </button>
       </nav>
       {message && (
         <p className="ci-status" role="status">
-          {message}
+          {message}{" "}
+          {movedTo && (
+            <a href={`/companies/${movedTo}/`}>Open destination company</a>
+          )}
         </p>
       )}
       {mutation.error && (
@@ -798,7 +843,7 @@ export function CompanySignals({
           </form>
         </section>
       )}
-      {view === "signals" ? (
+      <div hidden={view !== "signals"}>
         <div className="ci-signal-list">
           <h3>Signal timeline</h3>
           <form
@@ -894,6 +939,14 @@ export function CompanySignals({
                     Edit signal
                   </button>
                 )}
+                {canEdit && (
+                  <CompanySignalActions
+                    companyId={companyId}
+                    detail={detail}
+                    disabled={disabled || Boolean(draft)}
+                    onChanged={reviewChanged}
+                  />
+                )}
                 <details>
                   <summary>
                     Revision history ({detail.revisions.length})
@@ -909,6 +962,15 @@ export function CompanySignals({
                         <p className="ci-meta">
                           Recorded {timestamp(revision.createdAt)}
                         </p>
+                        {revision.companyId !== companyId && (
+                          <p className="ci-meta">
+                            Recorded under{" "}
+                            <a href={`/companies/${revision.companyId}/`}>
+                              the previous company
+                            </a>
+                            .
+                          </p>
+                        )}
                         <p>Reason: {revision.reason}</p>
                         <SignalEvidence revision={revision} />
                       </section>
@@ -918,7 +980,18 @@ export function CompanySignals({
             );
           })}
         </div>
-      ) : (
+      </div>
+      <div hidden={view !== "reviews"}>
+        {reviewsOpened && (
+          <CompanySignalReviews
+            companyId={companyId}
+            canEdit={canEdit}
+            epoch={reviewEpoch}
+            signals={workspace.signals}
+          />
+        )}
+      </div>
+      {view === "financing" && (
         <section
           className="ci-financing-list"
           aria-labelledby="financing-history-title"

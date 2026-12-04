@@ -322,3 +322,9 @@ Use additive migrations, feature flags for ingestion and monitoring, and provide
 | Existing Deal domain contract, if any | Product/engineering | Before deal-link implementation |
 
 The first manual research slices can proceed once application ownership and access integration are resolved. Provider-dependent launch acceptance remains conditional on validated coverage and licensing.
+
+### Stage 5 implementation decision — fixture execution and publication clock
+
+The manual-domain implementation now uses the existing shared Research firm lock as the transaction boundary for company mutations, job page commits, merges and a numeric per-firm publication sequence. Sequence allocation and outbox insertion are atomic with signal/merge writes; version 1 envelopes carry references and policy/correlation metadata only. This supplies the ordering foundation proposed in R2. Subscription activation, delivery watermarks and recipient-specific policy remain stage 7 work and are not implied by the internal consumer.
+
+Durable fixture jobs have two persisted capability pages, expiring fencing tokens, bounded attempts, canonical-cohort ingestion outcomes and reasoned administrator replay. The internal consumer stores receipts and its cursor in one transaction. Fixture enqueue and the worker are separate disabled-by-default switches. No live provider, production host/scheduler, automatic notification delivery or arbitrary external-effect consumer is configured by this slice. See the development guide for commands and current table reconciliation rules.

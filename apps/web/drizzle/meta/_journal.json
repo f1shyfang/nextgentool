@@ -31,10 +31,24 @@
       "breakpoints": true
     },
     {
+      "idx": 4,
+      "version": "7",
+      "when": 1792840251621,
+      "tag": "0004_knowledge_library",
+      "breakpoints": true
+    },
+    {
       "idx": 5,
       "version": "7",
       "when": 1792840378026,
       "tag": "0005_glamorous_black_queen",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1792841649831,
+      "tag": "0006_knowledge_ingestion",
       "breakpoints": true
     },
     {
@@ -56,6 +70,27 @@
       "version": "7",
       "when": 1792843118909,
       "tag": "0009_manual_signals",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1792844404558,
+      "tag": "0010_signal_reports_reassociation",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1792846519809,
+      "tag": "0011_company_merges",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1792848673733,
+      "tag": "0012_durable_company_jobs",
       "breakpoints": true
     }
   ]

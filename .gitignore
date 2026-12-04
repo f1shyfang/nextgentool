@@ -1,5 +1,6 @@
 node_modules/
 .next/
+.next-research-verification/
 out/
 coverage/
 dist/
@@ -12,7 +13,11 @@ dist/
 tmp/
 output/pdf/NextGen-Ventures-Brand-Kit/
 .venv-brand/
-**/.impeccable/review/
+.knowledge-storage/
 
+.research-private/
 playwright-report/
 test-results/
+.vercel
+**/.impeccable/review/
+.neon

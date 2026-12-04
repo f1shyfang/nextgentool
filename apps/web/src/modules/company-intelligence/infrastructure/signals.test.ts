@@ -171,7 +171,7 @@ describe.skipIf(!databaseUrl)("PostgreSQL manual signals", () => {
     const revision = workspace.signals[0].revisions[0];
     for (const context of [
       { firm: otherFirmId, company: company.id },
-      { firm: firmId, company: second.id },
+      { firm: firmId, company: randomUUID() },
     ]) {
       await expect(
         sql`INSERT INTO intelligence_signal_revisions (id,firm_id,company_id,signal_id,revision,payload,material,reason,created_by,created_at) VALUES (${randomUUID()},${context.firm},${context.company},${signal.id},2,${sql.json(payload())},true,'TEST Invalid context',${actor.userId},${now})`,
@@ -180,6 +180,23 @@ describe.skipIf(!databaseUrl)("PostgreSQL manual signals", () => {
         sql`UPDATE intelligence_financing SET company_id=${context.company}, firm_id=${context.firm} WHERE signal_id=${signal.id}`,
       ).rejects.toMatchObject({ code: "23503" });
     }
+    await expect(
+      sql`UPDATE intelligence_financing SET company_id=${second.id} WHERE signal_id=${signal.id}`,
+    ).rejects.toMatchObject({ code: "23503" });
+    await expect(
+      repository.signals.write(
+        actor,
+        randomUUID(),
+        "invalid-company-revision",
+        (tx) =>
+          tx.appendRevision({
+            ...revision,
+            id: randomUUID(),
+            revision: 2,
+            companyId: second.id,
+          }),
+      ),
+    ).rejects.toMatchObject({ code: "forbidden" });
     await expect(
       sql`INSERT INTO intelligence_signal_revisions (id,firm_id,company_id,signal_id,revision,payload,material,reason,created_by,created_at) VALUES (${randomUUID()},${firmId},${company.id},${signal.id},1,${sql.json(payload())},true,'TEST Duplicate revision',${actor.userId},${now})`,
     ).rejects.toMatchObject({ code: "23505" });
